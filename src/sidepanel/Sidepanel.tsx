@@ -8,7 +8,7 @@
  * Reuses the existing schema + storage layer as-is (no data-model changes) and
  * resolveFieldValue() from lib/fields to turn a profile into display strings.
  */
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import type { AutoVaultStore, JobProfile, DocumentMeta } from '../types/schema';
 import { loadIndex, loadStore, setActiveProfile, unlock } from '../lib/storage';
@@ -135,6 +135,7 @@ export function Sidepanel() {
   const [store, setStore] = useState<AutoVaultStore | null>(null);
   const [query, setQuery] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const copyTimer = useRef<number | undefined>(undefined);
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [pass, setPass] = useState('');
   const [unlockErr, setUnlockErr] = useState('');
@@ -151,6 +152,7 @@ export function Sidepanel() {
 
   useEffect(() => {
     void boot();
+    return () => window.clearTimeout(copyTimer.current);
   }, []);
 
   const active: JobProfile | undefined =
@@ -171,13 +173,15 @@ export function Sidepanel() {
     await setActiveProfile(id);
     setStore(await loadStore());
     setQuery('');
+    window.clearTimeout(copyTimer.current);
     setCopiedId(null);
     setSelectedDocId(null);
   }
 
   function flashCopied(id: string) {
+    window.clearTimeout(copyTimer.current);
     setCopiedId(id);
-    window.setTimeout(() => setCopiedId((c) => (c === id ? null : c)), 1500);
+    copyTimer.current = window.setTimeout(() => setCopiedId(null), 1500);
   }
 
   async function copyValue(id: string, value: string) {
@@ -191,7 +195,10 @@ export function Sidepanel() {
 
   async function onPreviewDoc(doc: DocumentMeta) {
     const url = await getDocumentObjectUrl(doc.blobKey);
-    if (url) window.open(url, '_blank', 'noopener');
+    if (!url) return;
+    // Give the new tab time to read the blob before releasing it.
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    window.open(url, '_blank', 'noopener');
   }
 
   if (phase === 'loading') {
@@ -357,6 +364,7 @@ function CollapsibleSection({
       <button
         type="button"
         class="sp-section__header"
+        disabled={forceOpen}
         aria-expanded={isOpen}
         onClick={() => setOpen((o) => !o)}
       >
